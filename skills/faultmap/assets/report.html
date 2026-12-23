@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>FaultMap</title>
+<meta name="description" content="Simulate a service outage and follow its effects through the dependency map.">
+<style>
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (deal 2/3, seed faultmap-interactive-offline-dependency-e8af·5fe06c4d·2026-12-14·r0) · redesign: full
+ * nav: project bar · signature: outage routes linked to the impact trace · states: baseline, outage, unknown, service list · console: graphite
+ * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V4 · weakest: H, combined the project name and controls into one bar to give the map more room */
+/* Hallmark · waive 39b · interactive graph vertices hold kind, label and status · the whole node is selectable to simulate an outage without a second control */
+/* Hallmark · finish-review: subagent · 1 finding · offline context moved beside the outage picker */
+:root {
+  color-scheme:dark;
+  --space-2xs:4px; --space-xs:8px; --space-sm:12px; --space-md:16px;
+  --space-lg:24px; --space-xl:40px; --gutter:clamp(16px,3vw,48px);
+  --text-xs:.75rem; --text-sm:.875rem; --text-md:1rem; --text-lg:1.2rem; --text-xl:1.44rem;
+  --font-body:"Host Grotesk",system-ui,sans-serif;
+  --font-data:"Atkinson Hyperlegible Mono",ui-monospace,monospace;
+  --color-paper:oklch(17% .008 250); --color-paper-2:oklch(21% .009 250);
+  --color-paper-3:oklch(14% .007 250); --color-raised:oklch(24% .011 250);
+  --color-ink:oklch(95% .005 250); --color-ink-2:oklch(83% .008 250);
+  --color-muted:oklch(72% .012 250); --color-rule:oklch(33% .01 250);
+  --color-rule-2:oklch(44% .012 250); --color-line:oklch(59% .012 250);
+  --color-accent:oklch(82% .15 80); --color-accent-ink:oklch(18% .04 75);
+  --color-cool:oklch(78% .11 245); --color-ok:oklch(79% .13 160);
+  --color-bad:oklch(75% .155 24); --color-bad-soft:oklch(28% .053 24);
+  --color-focus:var(--color-accent); --clear:transparent;
+  --radius:6px; --duration:150ms;
+}
+* {box-sizing:border-box}
+html,body {overflow-x:clip}
+body {
+  margin:0; background:var(--color-paper); color:var(--color-ink);
+  font:400 var(--text-md)/1.5 var(--font-body); font-synthesis:none;
+  scrollbar-color:var(--color-rule-2) var(--color-paper);
+}
+::selection {background:var(--color-accent); color:var(--color-accent-ink)}
+h1,h2,p {margin:0}
+h1,h2 {min-width:0; overflow-wrap:break-word; text-wrap:balance; font-weight:500; letter-spacing:-.025em; line-height:1.2}
+p {text-wrap:pretty}
+strong {font-weight:600}
+.wrap {max-width:1440px; margin:auto; padding-inline:var(--gutter)}
+header {background:var(--color-paper-2); border-bottom:1px solid var(--color-rule)}
+header .wrap,.brand,.controls,.heading,.legend,.legend span,.row,.node-top,.status,.offline,#reset,.heading h2 {
+  display:flex; align-items:center; gap:var(--space-xs);
+}
+header .wrap {min-height:72px; gap:var(--space-lg); padding-block:var(--space-sm)}
+.brand {font-size:var(--text-lg); font-weight:600; letter-spacing:-.04em}
+.mark {width:24px; height:24px; display:flex; align-items:center; gap:var(--space-2xs); transform:skew(-14deg)}
+.mark i {height:55%; width:5px; border-radius:1px; background:var(--color-ink)}
+.mark i:nth-child(2) {height:100%; background:var(--color-accent)}
+h1 {font-size:var(--text-lg); border-left:1px solid var(--color-rule-2); padding-left:var(--space-lg)}
+.controls {margin-left:auto; flex:none}
+.controls label {color:var(--color-ink-2); font-size:var(--text-sm); margin-right:var(--space-2xs)}
+button,select,summary {font:500 var(--text-sm)/1.4 var(--font-body); cursor:pointer; color:inherit}
+button,select {
+  border:1px solid var(--color-line); background:var(--color-paper-2); padding:0 var(--space-sm);
+  min-height:40px; border-radius:var(--radius); white-space:nowrap;
+  transition:border-color var(--duration), background-color var(--duration);
+}
+select {width:clamp(152px,14vw,224px); color:var(--color-ink); background:var(--color-paper-3)}
+button:hover:enabled,select:hover {border-color:var(--color-ink)}
+button:active:enabled,select:active {background:var(--color-rule)}
+button:disabled {color:var(--color-muted); background:var(--color-paper); border-color:var(--color-rule); cursor:not-allowed}
+:focus-visible {outline:2px solid var(--color-focus); outline-offset:3px}
+svg.icon {display:block; width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+.workspace {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(360px,33%);
+  padding-bottom:var(--space-sm);
+  border-bottom:1px solid var(--color-rule);
+}
+.map {min-width:0; display:flex; flex-direction:column}
+.heading {min-height:60px; justify-content:space-between; flex-wrap:wrap; padding-block:var(--space-sm)}
+.heading h2 {font-size:var(--text-md); font-weight:600}
+.map .heading {padding-right:var(--space-lg)}
+.hint,.legend,.note,.reason,.summary,.offline,.trace {font-size:var(--text-sm); color:var(--color-muted)}
+.map-controls {display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-xs)}
+.map-controls[hidden] {display:none}
+.map-controls output {min-width:5ch; text-align:center; font-variant-numeric:tabular-nums}
+.map-selection {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-xs); padding-block:var(--space-xs)}
+.map-selection[hidden] {display:none}
+.map-selection p {min-width:0; overflow-wrap:anywhere}
+.map-selection strong {margin-right:var(--space-xs)}
+.map-selection button {white-space:normal}
+.canvas {
+  overflow:auto; padding:var(--space-lg); display:flex; flex:1;
+  min-height:320px; max-height:calc(100dvh - 248px);
+  background:var(--color-paper-3); border-block:1px solid var(--color-rule);
+}
+.canvas[data-navigable] {
+  flex:none; height:clamp(300px,62dvh,640px); max-height:none; min-height:0;
+  cursor:grab;
+}
+.canvas[data-panning],.canvas[data-panning] .node {cursor:grabbing; user-select:none}
+.canvas:focus-visible {outline-offset:-2px}
+#graph {position:relative; margin:auto; flex-shrink:0}
+#graph > svg {position:absolute; inset:0; overflow:visible; pointer-events:none}
+#graph g {color:var(--wire); transition:opacity var(--duration)}
+#graph g path {fill:none; stroke-width:2; stroke:currentColor; vector-effect:non-scaling-stroke}
+[data-level="0"] {--tone:var(--color-ok); --wire:var(--color-line)}
+[data-level="1"] {--tone:var(--color-cool); --wire:var(--tone)}
+[data-level="2"] {--tone:var(--color-accent); --wire:var(--tone)}
+[data-level="3"] {--tone:var(--color-bad); --wire:var(--tone)}
+.node {
+  position:absolute; display:grid; grid-template-columns:auto minmax(0,1fr);
+  align-content:center; align-items:center; gap:var(--space-2xs) var(--space-md);
+  padding:var(--space-md); text-align:left; border-color:var(--color-rule-2);
+  background:var(--color-paper-2); border-radius:10px;
+}
+.node > svg.icon {grid-row:1/4; width:24px; height:24px; color:var(--color-ink-2)}
+.node-top {color:var(--color-muted); font-size:var(--text-xs); text-transform:capitalize}
+.node strong {font-size:var(--text-md); line-height:1.25; letter-spacing:-.02em; overflow:hidden; text-overflow:ellipsis}
+.status {font-size:var(--text-sm); color:var(--tone); font-weight:500; gap:var(--space-2xs); font-variant-numeric:tabular-nums}
+.node[data-failed] {background:var(--color-bad-soft); border-color:var(--color-bad)}
+.node[data-failed] > svg {color:var(--color-bad)}
+.node:hover:enabled {border-color:var(--tone)}
+.node[aria-pressed=true] {outline:2px solid var(--color-focus); outline-offset:2px}
+#graph .traced {border-color:var(--tone)}
+#graph g.traced path {stroke-width:3}
+#graph.tracing g:not(.traced) {opacity:.26}
+#graph.tracing .node:not(.traced) {background:var(--color-paper)}
+.legend {flex-wrap:wrap; gap:var(--space-md); padding:var(--space-md) var(--space-lg) var(--space-md) 0}
+.legend span::before {content:""; width:24px; border-top:2px solid var(--color-muted)}
+.legend span:nth-child(2)::before {border-top-style:dashed}
+.legend span:nth-child(3)::before {border-top-style:dotted}
+aside {border-left:1px solid var(--color-rule); min-width:0; overflow-wrap:anywhere; background:var(--color-paper-2)}
+aside .heading {border-bottom:1px solid var(--color-rule); padding-inline:var(--space-lg)}
+#impact {padding:var(--space-lg); max-height:max(400px,calc(100dvh - 144px)); overflow:auto}
+#impact h2 {font-size:var(--text-xl)}
+.summary {margin-top:var(--space-xs); font-variant-numeric:tabular-nums; margin-bottom:var(--space-xs)}
+.result {padding-block:var(--space-md); border-bottom:1px solid var(--color-rule)}
+.result:last-child {border-bottom:0; padding-bottom:0}
+.row {justify-content:space-between; flex-wrap:wrap}
+.trace {margin-top:var(--space-xs); font-size:.8125rem; color:var(--color-cool); line-height:1.6}
+.reason {margin-top:var(--space-xs); color:var(--color-ink-2)}
+summary {display:flex; align-items:center; gap:var(--space-xs); list-style:none; min-height:40px; width:fit-content; color:var(--color-ink-2)}
+summary::-webkit-details-marker {display:none}
+summary::before {content:""; width:6px; height:6px; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(-45deg); margin-right:var(--space-2xs)}
+details[open] > summary::before {transform:rotate(45deg)}
+summary:hover,summary:active,details[open] > summary {color:var(--color-accent)}
+.result summary {margin-top:var(--space-2xs); margin-bottom:calc(-1 * var(--space-xs))}
+.result details[open] summary {margin-bottom:0}
+.result details p {padding-left:var(--space-md); border-left:1px solid var(--color-rule-2)}
+.inventory {border-top:1px solid var(--color-rule); padding-block:var(--space-xs); overflow-wrap:anywhere}
+.inventory ul {list-style:none; padding:0; margin:0}
+.inventory li {padding:var(--space-sm) var(--space-lg) var(--space-sm) 0; font-size:var(--text-sm)}
+.note {max-width:75ch; overflow-wrap:anywhere; padding-block:var(--space-md)}
+.note:empty {display:none}
+.offline {flex:none; margin-right:var(--space-md)}
+#graph.list {display:grid; gap:var(--space-sm); width:100%}
+.list .node {position:static; width:100%}
+@media(max-width:1020px) {
+  .workspace {grid-template-columns:1fr}
+  aside {border-left:0; border-top:1px solid var(--color-rule)}
+  #impact {max-height:none}
+  .canvas {max-height:75dvh}
+  .map .heading {padding-right:0}
+}
+@media(max-width:960px) {
+  header .wrap {flex-wrap:wrap; gap:var(--space-md)}
+  h1 {font-size:var(--text-md); padding-left:var(--space-md); flex:1}
+  .controls {width:100%; margin:0}
+  select {flex:1; min-width:0; font-size:var(--text-md)}
+}
+@media(max-width:570px) {
+  .controls {display:grid; grid-template-columns:minmax(0,1fr) auto}
+  .controls label {grid-area:1/1}
+  .offline {grid-area:1/1/2/3; justify-self:end; margin:0; font-size:var(--text-xs)}
+  select {grid-area:2/1; width:100%}
+  #reset {grid-area:2/2}
+  .canvas {padding:var(--space-md) var(--space-xs); min-height:0}
+  .node {padding:var(--space-xs); gap:var(--space-2xs); grid-template-columns:minmax(0,1fr)}
+  .node > svg.icon {display:none}
+  .node strong,.node .status {font-size:var(--text-sm)}
+  .legend {gap:var(--space-sm); font-size:var(--text-xs); padding-right:0}
+  .legend span::before {width:16px}
+  aside .heading,#impact {padding:var(--space-md)}
+}
+@media(max-width:360px) {
+  .wrap {padding-inline:var(--space-sm)}
+  .node strong,.node .status {font-size:.8125rem; font-variant-numeric:tabular-nums}
+}
+@media(pointer:coarse) {
+  button,select,summary {min-height:48px}
+}
+@media(prefers-reduced-motion:reduce) {
+  * {transition:none}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>FaultMap</div>
+    <h1 id="name"></h1>
+    <div class="controls">
+      <small class="offline">Offline simulation</small>
+      <label for="outage">Simulate outage</label>
+      <select id="outage"><option value="-1">No outage</option></select>
+      <button id="reset" type="button">Reset</button>
+    </div>
+</div></header>
+<main class="wrap">
+  <noscript>Enable JavaScript to simulate outages and inspect dependencies.</noscript>
+  <div class="workspace">
+    <section class="map" aria-label="Service dependencies">
+      <div class="heading">
+        <h2 id="map-title">Dependency map</h2>
+        <div id="map-controls" class="map-controls" role="group" aria-label="Map zoom" hidden>
+          <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+          <output id="zoom-level" aria-label="Map zoom level">100%</output>
+          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+          <button type="button" id="zoom-fit">Fit map</button>
+          <button type="button" id="zoom-actual" aria-label="Reset zoom to 100%">100%</button>
+        </div>
+        <span class="hint" id="map-hint">Select a node to inspect it.</span>
+      </div>
+      <div id="map-selection" class="map-selection" hidden>
+        <p aria-live="polite"><strong id="inspected-node"></strong><span id="inspected-status"></span></p>
+        <button id="simulate-node" type="button">Simulate this outage</button>
+      </div>
+      <div class="canvas"><div id="graph"></div></div>
+      <div class="legend"><span>Required</span><span>Optional</span><span>Unknown</span></div>
+      <details class="inventory"><summary>Dependency evidence</summary><ul id="evidence"></ul></details>
+    </section>
+    <aside><div class="heading"><h2>Impact analysis</h2></div>
+      <div id="impact" aria-live="polite"></div>
+    </aside>
+  </div>
+  <p class="note" id="notes"></p>
+</main>
+<script id="data" type="application/json"><!--MODEL--></script>
+<script>
+const get = id => document.getElementById(id);
+const data = JSON.parse(get("data").textContent);
+const {nodes, edges, layout} = data;
+const graph = get("graph");
+const picker = get("outage");
+const impact = get("impact");
+const canvas = graph.parentElement;
+let inspected = -1;
+let activeOutage = -1;
+let camera;
+document.title = data.title + " | FaultMap";
+get("name").textContent = data.title;
+get("notes").textContent = data.notes;
+function add(parent, tag, text, className) {
+  const item = document.createElement(tag);
+  if (text) item.textContent = text;
+  if (className) item.className = className;
+  parent.append(item);
+  return item;
+}
+function svg(parent, tag, values) {
+  const item = document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for (const [key, value] of Object.entries(values)) item.setAttribute(key,value);
+  parent.append(item);
+  return item;
+}
+const glyphs = {
+  feature:"M3 4h18v16H3z M3 9h18 M8 9v11",
+  service:"M4 3h16a1 1 0 0 1 1 1v6H3V4a1 1 0 0 1 1-1Z M3 14h18v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z M7 6.5h1 M7 17.5h1",
+  store:"M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0 M4 6v12a8 3 0 0 0 16 0V6 M4 12a8 3 0 0 0 16 0",
+  queue:"M3 5h18 M3 12h13 M3 19h8 M18 16l3 3-3 3 M14 19h7",
+  external:"M14 3h7v7 M21 3 10 14 M10 4H4v16h16v-6",
+  reset:"M4 10a8 8 0 1 1 1 7 M4 4v6h6",
+  offline:"M3 4h18v12H3z M12 16v4 M8 20h8",
+  map:"M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4",
+  impact:"M2 12h5l3-8 4 16 3-8h5",
+  Healthy:"M4 12l5 5L20 6",
+  Degraded:"M12 3 2 20h20L12 3Z M12 9v4 M12 16v.5",
+  Unavailable:"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M8 12h8",
+  Down:"M5 5l14 14 M19 5 5 19",
+  "Possible impact":"M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M9 9a3 3 0 1 1 5 2.2L12 13v1 M12 17v.2"
+};
+function icon(parent, name) {
+  const image = svg(parent,"svg",{class:"icon",viewBox:"0 0 24 24","aria-hidden":"true"});
+  svg(image,"path",{d:glyphs[name]});
+  parent.prepend(image);
+}
+icon(get("reset"), "reset");
+icon(document.querySelector(".offline"), "offline");
+icon(document.querySelector("aside h2"), "impact");
+const lines = [];
+if (layout) {
+  icon(get("map-title"),"map");
+  const layer = svg(graph, "svg", {width:"100%",height:"100%", "aria-hidden":"true",preserveAspectRatio:"none",
+    viewBox:[0,0,layout.width,layout.height].join(" ")});
+  layout.curves.forEach((points,index) => {
+    const group = svg(layer,"g",{});
+    const coords = points.map(pair => pair.join(","));
+    const dash = {required:"none",optional:"8 5",unknown:"2 4"};
+    svg(group, "path", {d:"M"+coords[0]+" C"+coords.slice(1).join(" "),
+      "stroke-dasharray":dash[edges[index].mode]});
+    const [x,y] = points.at(-1);
+    const [px,py] = points.at(-2);
+    const angle = Math.atan2(y-py,x-px)*180/Math.PI;
+    svg(group,"polygon",{points:"-.012,-.055 .10,0 -.012,.055",fill:"currentColor",
+      transform:"translate("+x+" "+y+") rotate("+angle+")"});
+    lines.push(group);
+  });
+} else {
+  graph.className = "list";
+  get("map-title").textContent = "Service list";
+  document.querySelector(".legend").remove();
+  get("evidence").parentElement.open = true;
+}
+const cards = nodes.map((node,index) => {
+  add(picker,"option",node.label).value = index;
+  const card = add(graph,"button",null,"node");
+  card.type = "button";
+  card.title = node.label;
+  icon(card,node.kind);
+  add(card,"span",node.kind,"node-top");
+  add(card,"strong",node.label);
+  add(card,"span",null,"status");
+  card.onclick = () => inspect(index);
+  return card;
+});
+if (layout) {
+  const zoomOut = get("zoom-out");
+  const zoomIn = get("zoom-in");
+  let zoom = 1;
+  let fitZoom = 1;
+  let fitting = true;
+  let framedBounds = null;
+  const maxZoom = 3;
+  let pan = null;
+  let pinch = null;
+
+  get("map-controls").hidden = false;
+  const defaultHint = matchMedia("(pointer:coarse)").matches
+    ? "Swipe to pan. Pinch to zoom. Tap a node to inspect it."
+    : "Drag to pan. Ctrl + scroll to zoom at the pointer.";
+  get("map-hint").textContent = defaultHint;
+  canvas.dataset.navigable = "";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "region");
+  canvas.setAttribute("aria-label", "Scrollable dependency map");
+
+  function sizeGraph() {
+    const style = getComputedStyle(canvas);
+    const width = canvas.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height = canvas.offsetHeight - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth)
+      - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (width <= 0 || height <= 0) return;
+    const compact = window.matchMedia("(max-width:570px)").matches;
+    const scaleX = Math.min(108, Math.max(width / layout.width, compact ? 44 : 80));
+    const scaleY = compact ? 80 : 94;
+    const graphWidth = layout.width * scaleX;
+    const graphHeight = layout.height * scaleY;
+    graph.style.width = graphWidth + "px";
+    graph.style.height = graphHeight + "px";
+    layout.boxes.forEach(([x,y,w,h],index) => {
+      Object.assign(cards[index].style,{left:x*scaleX+"px",top:y*scaleY+"px",width:w*scaleX+"px",height:h*scaleY+"px"});
+    });
+    fitZoom = Math.min(1, width / graphWidth, height / graphHeight);
+    if (framedBounds) frameBounds(framedBounds);
+    else if (fitting) setZoom(fitZoom, {fit:true});
+    else setZoom(zoom);
+  }
+
+  function setZoom(nextZoom, {anchor, destination = anchor, fit = false} = {}) {
+    const minZoom = Math.min(.25, fitZoom);
+    const viewport = canvas.getBoundingClientRect();
+    const before = graph.getBoundingClientRect();
+    const anchorX = anchor?.x ?? viewport.left + canvas.clientWidth / 2;
+    const anchorY = anchor?.y ?? viewport.top + canvas.clientHeight / 2;
+    const graphX = (anchorX - before.left) / Math.max(1, before.width);
+    const graphY = (anchorY - before.top) / Math.max(1, before.height);
+
+    zoom = Math.max(minZoom, Math.min(maxZoom, nextZoom));
+    graph.style.zoom = zoom;
+    if (fit) {
+      canvas.scrollTo(0, 0);
+    } else {
+      const after = graph.getBoundingClientRect();
+      canvas.scrollBy(after.left + graphX * after.width - (destination?.x ?? anchorX),
+                      after.top + graphY * after.height - (destination?.y ?? anchorY));
+    }
+    get("zoom-level").textContent = Math.round(zoom * 100) + "%";
+    zoomOut.disabled = zoom <= minZoom;
+    zoomIn.disabled = zoom >= maxZoom;
+  }
+
+  function zoomBy(factor, points) {
+    fitting = false;
+    framedBounds = null;
+    setZoom(zoom * factor, points);
+  }
+  function fitMap() {
+    impact.querySelector("details[name=trace][open]")?.removeAttribute("open");
+    highlight();
+    fitting = true;
+    framedBounds = null;
+    get("map-hint").textContent = defaultHint;
+    setZoom(fitZoom, {fit:true});
+  }
+  function actualSize() {
+    zoomBy(1 / zoom);
+  }
+  function frameBounds(bounds) {
+    const width = parseFloat(graph.style.width);
+    const height = parseFloat(graph.style.height);
+    const padding = 48;
+    const nextZoom = Math.min(1.35, (canvas.clientWidth - padding) / (bounds.width * width),
+                              (canvas.clientHeight - padding) / (bounds.height * height));
+    setZoom(Math.max(fitZoom, nextZoom));
+    const viewport = canvas.getBoundingClientRect();
+    const map = graph.getBoundingClientRect();
+    canvas.scrollBy(map.left + bounds.x * map.width - viewport.left - canvas.clientWidth / 2,
+                    map.top + bounds.y * map.height - viewport.top - canvas.clientHeight / 2);
+  }
+  function showTrace(path, label) {
+    fitting = false;
+    const vertices = new Set(path.flatMap(edge => [edge.from, edge.to]));
+    const boxes = [...vertices].map(index => layout.boxes[index]);
+    const bends = path.flatMap(edge => layout.curves[edges.indexOf(edge)]);
+    const left = Math.min(...boxes.map(box => box[0]), ...bends.map(point => point[0]));
+    const right = Math.max(...boxes.map(box => box[0] + box[2]), ...bends.map(point => point[0]));
+    const top = Math.min(...boxes.map(box => box[1]), ...bends.map(point => point[1]));
+    const bottom = Math.max(...boxes.map(box => box[1] + box[3]), ...bends.map(point => point[1]));
+    framedBounds = {
+      x:(left + right) / (2 * layout.width), y:(top + bottom) / (2 * layout.height),
+      width:(right - left) / layout.width, height:(bottom - top) / layout.height
+    };
+    frameBounds(framedBounds);
+    get("map-hint").textContent = "Trace focused on " + label + ".";
+    canvas.scrollIntoView({block:"nearest", inline:"nearest"});
+  }
+  function releaseTrace() {
+    framedBounds = null;
+    get("map-hint").textContent = defaultHint;
+  }
+  camera = {showTrace, releaseTrace};
+  zoomOut.onclick = () => zoomBy(1 / 1.3);
+  zoomIn.onclick = () => zoomBy(1.3);
+  get("zoom-fit").onclick = fitMap;
+  get("zoom-actual").onclick = actualSize;
+  canvas.addEventListener("keydown", event => {
+    if (event.target !== canvas || event.ctrlKey || event.metaKey || event.altKey) return;
+    const actions = {"+": () => zoomBy(1.3), "=": () => zoomBy(1.3),
+                     "-": () => zoomBy(1 / 1.3), "0": fitMap};
+    if (!actions[event.key]) return;
+    event.preventDefault();
+    actions[event.key]();
+  });
+
+  canvas.addEventListener("wheel", event => {
+    if (!event.ctrlKey || !event.cancelable) return;
+    event.preventDefault();
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    const delta = Math.max(-100, Math.min(100, event.deltaY * units));
+    zoomBy(Math.exp(-delta * .006), {anchor:{x:event.clientX, y:event.clientY}});
+  }, {passive:false});
+
+  function pinchPosition(touches) {
+    const [first, second] = [touches[0], touches[1]];
+    return {
+      x:(first.clientX + second.clientX) / 2, y:(first.clientY + second.clientY) / 2,
+      distance:Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)
+    };
+  }
+  canvas.addEventListener("touchstart", event => {
+    if (event.touches.length !== 2) return;
+    if (event.cancelable) event.preventDefault();
+    pinch = pinchPosition(event.touches);
+  }, {passive:false});
+  canvas.addEventListener("touchmove", event => {
+    if (event.touches.length !== 2 || !event.cancelable) return;
+    event.preventDefault();
+    const next = pinchPosition(event.touches);
+    if (pinch?.distance > 0 && next.distance > 0) {
+      zoomBy(next.distance / pinch.distance, {anchor:pinch, destination:next});
+    }
+    pinch = next;
+  }, {passive:false});
+  for (const type of ["touchend","touchcancel"]) {
+    canvas.addEventListener(type, () => { pinch = null; });
+  }
+
+  canvas.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "mouse" || event.button !== 0 || event.target.closest(".node")) return;
+    if (canvas.scrollWidth <= canvas.clientWidth && canvas.scrollHeight <= canvas.clientHeight) return;
+    // Leave the native scrollbar and node buttons alone.
+    const bounds = canvas.getBoundingClientRect();
+    if (event.clientX >= bounds.left + canvas.clientWidth || event.clientY >= bounds.top + canvas.clientHeight) return;
+    pan = {id:event.pointerId, x:event.clientX, y:event.clientY, left:canvas.scrollLeft, top:canvas.scrollTop};
+    canvas.dataset.panning = "";
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (pan?.id !== event.pointerId) return;
+    canvas.scrollTo(pan.left + pan.x - event.clientX, pan.top + pan.y - event.clientY);
+  });
+  canvas.addEventListener("lostpointercapture", () => {
+    pan = null;
+    delete canvas.dataset.panning;
+  });
+  sizeGraph();
+  new ResizeObserver(sizeGraph).observe(canvas);
+}
+for (const edge of edges) {
+  const entry = add(get("evidence"),"li");
+  add(entry,"strong",nodes[edge.from].label + " → " + nodes[edge.to].label + " (" + edge.mode + ")");
+  add(entry,"p",edge.reason,"reason");
+}
+if (!edges.length) add(get("evidence"),"li","No dependencies modeled.");
+function highlight(path = []) {
+  const onPath = new Set(path.flatMap(link => [link.from, link.to]));
+  graph.classList.toggle("tracing", path.length > 0);
+  cards.forEach((card, i) => card.classList.toggle("traced", onPath.has(i)));
+  lines.forEach((line, i) => line.classList.toggle("traced", path.includes(edges[i])));
+}
+function setStatus(element, text) {
+  element.textContent = text;
+  icon(element, text);
+}
+function inspect(index) {
+  inspected = index;
+  get("map-selection").hidden = index === -1;
+  cards.forEach((card, cardIndex) => card.setAttribute("aria-pressed", String(cardIndex === index)));
+  if (index === -1) return;
+  get("inspected-node").textContent = nodes[index].label;
+  get("inspected-status").textContent = cards[index].lastElementChild.textContent;
+  get("simulate-node").disabled = index === activeOutage;
+}
+function display(failed) {
+  highlight();
+  camera?.releaseTrace();
+  activeOutage = failed;
+  picker.value = String(failed);
+  get("reset").disabled = failed === -1;
+  const outcome = data.outcomes[failed] || {};
+  const level = index => outcome[index]?.[0] || 0;
+  const status = index => index === failed ? "Down" : data.states[level(index)];
+  cards.forEach((card,index) => {
+    card.dataset.level = level(index);
+    card.toggleAttribute("data-failed",index === failed);
+    setStatus(card.lastElementChild,status(index));
+  });
+  inspect(inspected);
+  lines.forEach((line,index) => {
+    const edge = edges[index];
+    const cap = {required:3,optional:2,unknown:1}[edge.mode];
+    line.dataset.level = edge.from === failed ? 0 : Math.min(cap,level(edge.to));
+  });
+  impact.replaceChildren();
+  add(impact,"h2",failed < 0 ? "All systems healthy" : nodes[failed].label + " outage");
+  const affected = Object.keys(outcome).length - (failed < 0 ? 0 : 1);
+  add(impact,"p", affected + " of " + (nodes.length - (failed < 0 ? 0 : 1)) +
+    (failed < 0 ? " nodes affected" : " other nodes affected or at risk"), "summary");
+  const order = nodes.map((_,i) => i).filter(i => i !== failed);
+  order.sort((a,b) => Number(nodes[b].kind === "feature") - Number(nodes[a].kind === "feature") || level(b)-level(a));
+  for (const index of order) {
+    if (!level(index) && nodes[index].kind !== "feature") continue;
+    const section = add(impact,"section",null,"result");
+    section.dataset.level = level(index);
+    const row = add(section,"div",null,"row");
+    add(row,"strong",nodes[index].label);
+    setStatus(add(row,"span",null,"status"),status(index));
+    if (!level(index)) continue;
+    let cursor = index;
+    const links = [];
+    const trail = [nodes[index].label];
+    while (cursor !== failed) {
+      const link = edges[outcome[cursor][1]];
+      cursor = link.to;
+      trail.push(nodes[cursor].label);
+      links.push(link);
+    }
+    add(section,"p",trail.join(" → "),"trace");
+    const limitingMode = {1:"unknown",2:"optional"}[level(index)];
+    const cause = links.find(link => link.mode === limitingMode) || links.at(-1);
+    add(section,"p",cause.reason,"reason");
+    if (layout || links.length > 1) {
+      const details = add(section,"details");
+      details.name = "trace";
+      details.ontoggle = () => {
+        if (!details.isConnected) return;
+        if (details.open) {
+          highlight(links);
+          camera?.showTrace(links, nodes[index].label);
+        } else if (!impact.querySelector("details[open]")) {
+          highlight();
+          camera?.releaseTrace();
+        }
+      };
+      const summary = add(details,"summary",layout ? "Focus on trace" : "Trace dependencies");
+      summary.setAttribute("aria-label", summary.textContent + " for " + nodes[index].label);
+      links.forEach((link,i) => {
+        const step = add(details,"p",null,"reason");
+        add(step,"strong",trail[i] + " → " + trail[i+1]);
+        add(step,"br");
+        step.append(link.reason);
+      });
+    }
+  }
+  if (!affected && failed >= 0) add(impact,"p","No dependent failures found in this model.","reason");
+}
+picker.onchange = () => display(Number(picker.value));
+get("reset").onclick = () => display(-1);
+get("simulate-node").onclick = () => display(inspected);
+display(data.initial);
+</script>
+</body>
+</html>

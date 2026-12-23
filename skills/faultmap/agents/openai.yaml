@@ -1,0 +1,4 @@
+interface:
+  display_name: "FaultMap"
+  short_description: "Simulate service outages and trace feature impact"
+  default_prompt: "Use $faultmap to map this repository and generate an interactive outage report."

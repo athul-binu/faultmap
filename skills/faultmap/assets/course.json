@@ -1,0 +1,19 @@
+{
+  "title": "Course platform",
+  "notes": "Example model. A PDF request succeeds when the job enters the queue. The course catalog can read directly from PostgreSQL if the cache fails.",
+  "nodes": [
+    {"id":"browse", "label":"Browse courses", "kind":"feature"},
+    {"id":"pdf", "label":"Request PDF", "kind":"feature"},
+    {"id":"api", "label":"Course API", "kind":"service"},
+    {"id":"publisher", "label":"Job publisher", "kind":"service"},
+    {"id":"postgres", "label":"PostgreSQL", "kind":"store"},
+    {"id":"redis", "label":"Redis", "kind":"store"}
+  ],
+  "edges": [
+    {"from":"browse", "to":"api", "mode":"required", "reason":"The course list comes from the Course API."},
+    {"from":"pdf", "to":"publisher", "mode":"required", "reason":"The publisher accepts the PDF request."},
+    {"from":"api", "to":"postgres", "mode":"required", "reason":"The catalog needs the primary database for a complete listing."},
+    {"from":"api", "to":"redis", "mode":"optional", "reason":"The API bypasses the cache and reads directly from PostgreSQL."},
+    {"from":"publisher", "to":"redis", "mode":"required", "reason":"Redis is the only broker for PDF jobs."}
+  ]
+}

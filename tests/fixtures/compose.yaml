@@ -1,0 +1,15 @@
+services:
+  api:
+    image: example/course-api
+    depends_on:
+      - postgres
+    environment:
+      CACHE_URL: redis://:fixture-only-password@redis:6379/0
+  worker:
+    image: example/course-worker
+    environment:
+      - BROKER_URL=redis://redis:6379/0
+  postgres:
+    image: postgres:16
+  redis:
+    image: redis:7
